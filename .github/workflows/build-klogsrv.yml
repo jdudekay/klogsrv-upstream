@@ -1,0 +1,52 @@
+name: Build klogsrv-ps5.elf
+
+on:
+  workflow_dispatch:
+    inputs:
+      sdk_repo:
+        description: "PS5 Payload SDK repository (owner/repo)"
+        required: true
+        default: "ps5-payload-dev/sdk"
+      sdk_ref:
+        description: "SDK branch, tag, or commit with 14.10/14.42 support"
+        required: true
+        default: "master"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout klogsrv
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make git pkg-config cmake
+
+      - name: Build and install PS5 Payload SDK
+        run: |
+          git clone --depth 1 --branch "${{ inputs.sdk_ref }}" \
+            "https://github.com/${{ inputs.sdk_repo }}.git" /tmp/ps5-sdk || (
+            git clone "https://github.com/${{ inputs.sdk_repo }}.git" /tmp/ps5-sdk &&
+            git -C /tmp/ps5-sdk checkout "${{ inputs.sdk_ref }}"
+          )
+          make -C /tmp/ps5-sdk -j"$(nproc)"
+          sudo make -C /tmp/ps5-sdk install
+          test -f /opt/ps5-payload-sdk/toolchain/prospero.mk
+
+      - name: Build klogsrv-ps5.elf
+        env:
+          PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+        run: |
+          make
+          ls -lh klogsrv-ps5.elf
+          file klogsrv-ps5.elf
+
+      - name: Upload klogsrv-ps5.elf
+        uses: actions/upload-artifact@v4
+        with:
+          name: klogsrv-ps5
+          path: klogsrv-ps5.elf
